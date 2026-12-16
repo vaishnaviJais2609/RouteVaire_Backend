@@ -29,22 +29,8 @@ func NewAppService(orgs *repository.OrgRepository, memberships *repository.Membe
 }
 
 func (s *AppService) Register(ctx context.Context, userID, orgID uint, req dto.RegisterAppRequest) (*dto.AppResponse, error) {
-	if _, err := s.orgs.FindByID(ctx, orgID); errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, apperror.ErrOrgNotFound
-	} else if err != nil {
+	if err := authorizeOrgManage(ctx, s.orgs, s.memberships, userID, orgID); err != nil {
 		return nil, err
-	}
-
-	membership, err := s.memberships.Find(ctx, userID, orgID)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, apperror.ErrForbidden
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	if !canManageApps(membership.Role) {
-		return nil, apperror.ErrForbidden
 	}
 
 	name := strings.TrimSpace(req.Name)
@@ -88,6 +74,27 @@ func (s *AppService) Register(ctx context.Context, userID, orgID uint, req dto.R
 		URL:            app.URL,
 		CreatedAt:      app.CreatedAt,
 	}, nil
+}
+
+func authorizeOrgManage(ctx context.Context, orgs *repository.OrgRepository, memberships *repository.MembershipRepository, userID, orgID uint) error {
+	if _, err := orgs.FindByID(ctx, orgID); errors.Is(err, gorm.ErrRecordNotFound) {
+		return apperror.ErrOrgNotFound
+	} else if err != nil {
+		return err
+	}
+
+	membership, err := memberships.Find(ctx, userID, orgID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return apperror.ErrForbidden
+	}
+	if err != nil {
+		return err
+	}
+
+	if !canManageApps(membership.Role) {
+		return apperror.ErrForbidden
+	}
+	return nil
 }
 
 func canManageApps(role string) bool {
